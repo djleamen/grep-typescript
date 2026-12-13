@@ -7,7 +7,8 @@ import { parseExactQuantifier, parseAtLeastQuantifier, parseRangeQuantifier } fr
 
 /**
  * Check if a single character matches a single token.
- * Supports \d, \w, ., character classes, escaped literals, and literal characters.
+ * Supports \d, \w, \s, ., character classes (with ranges such as `a-z`), escaped literals,
+ * and literal characters.
  * @param char The character from the input string to match.
  * @param token The token string to match against, which can be a special token or a literal character.
  * @returns True if the character matches the token, false otherwise.
@@ -20,21 +21,40 @@ export function matchToken(char: string, token: string): boolean {
            (char >= 'A' && char <= 'Z') ||
            (char >= '0' && char <= '9') ||
            char === '_';
+  } else if (token === String.raw`\s`) {
+    return char === ' ' || char === '\t' || char === '\r' || char === '\n' || char === '\f' || char === '\v';
   } else if (token === '.') {
     return true;
   } else if (token.startsWith('[') && token.endsWith(']')) {
     const innerPattern = token.slice(1, -1);
-    if (innerPattern.startsWith('^')) {
-      const chars = innerPattern.slice(1);
-      return !chars.includes(char);
-    } else {
-      return innerPattern.includes(char);
-    }
+    const negated = innerPattern.startsWith('^');
+    const body = negated ? innerPattern.slice(1) : innerPattern;
+    return charClassContains(body, char) !== negated;
   } else if (token.length === 2 && token.startsWith('\\')) {
     return char === token[1];
   } else {
     return char === token;
   }
+}
+
+/**
+ * Check whether a character belongs to the body of a bracket expression (without the
+ * brackets and any leading `^`). `x-y` is an inclusive range; a `-` at the start or end
+ * of the body is a literal hyphen.
+ * @param body The text between `[` (or `[^`) and `]`.
+ * @param char The character to test.
+ * @returns True if the character is listed or falls in a listed range.
+ */
+function charClassContains(body: string, char: string): boolean {
+  for (let k = 0; k < body.length; k++) {
+    if (k + 2 < body.length && body[k + 1] === '-') {
+      if (char >= body[k] && char <= body[k + 2]) return true;
+      k += 2;
+    } else if (body[k] === char) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -578,7 +598,8 @@ export function matchTokensAtEnd(input: string, tokens: string[], startPos: numb
 function scanForMatch(
   inputLine: string, tokens: string[], matchFn: (input: string, tokens: string[], pos: number) => boolean,
 ): boolean {
-  for (let i = 0; i < inputLine.length; i++) {
+  // `<=`: an empty match at the end of the line counts (e.g. `$`, `x*$`, or an empty line).
+  for (let i = 0; i <= inputLine.length; i++) {
     if (matchFn(inputLine, tokens, i)) return true;
   }
   return false;

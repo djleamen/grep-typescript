@@ -75,8 +75,10 @@ for (const source of inputSources) {
     if (onlyMatching) {
       const matchedTexts = findAllMatchesText(line, pattern);
       for (const matchedText of matchedTexts) {
-        process.stdout.write(linePrefix + matchedText + "\n");
         anyMatch = true;
+        // Like grep, -o prints non-empty matches only; an empty match (e.g. `^`) still counts.
+        if (matchedText === '') continue;
+        process.stdout.write(linePrefix + matchedText + "\n");
       }
     } else if (matchPattern(line, pattern)) {
       const outputLine = shouldColorize ? highlightAllMatches(line, pattern) : line;

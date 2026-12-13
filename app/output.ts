@@ -22,7 +22,8 @@ function searchLine(
   searchFrom: number,
   matchFn: (input: string, tokens: string[], pos: number) => number,
 ): { start: number; length: number } | null {
-  for (let i = searchFrom; i < inputLine.length; i++) {
+  // `<=`: an empty match at the end of the line counts (e.g. `$`, `x*$`, or an empty line).
+  for (let i = searchFrom; i <= inputLine.length; i++) {
     const matchLength = matchFn(inputLine, tokens, i);
     if (matchLength !== -1) {
       return { start: i, length: matchLength };

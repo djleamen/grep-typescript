@@ -9,7 +9,11 @@
  * @returns A tuple of [token, nextIndex] where token is the full `[...]` string, or the bare `[` if no closing `]` is found.
  */
 function parseCharClass(pattern: string, i: number): [string, number] {
-  const end = pattern.indexOf(']', i);
+  // A `]` straight after `[` or `[^` is a member of the class, not its end (as in `[]a]`).
+  let searchFrom = i + 1;
+  if (pattern[searchFrom] === '^') searchFrom++;
+  if (pattern[searchFrom] === ']') searchFrom++;
+  const end = pattern.indexOf(']', searchFrom);
   if (end === -1) {
     return [pattern[i], i + 1];
   }
@@ -122,28 +126,26 @@ export function splitAlternatives(pattern: string): string[] {
   const alternatives: string[] = [];
   let current = '';
   let depth = 0;
-  let inClass = false;
 
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern[i];
     if (char === '\\' && i + 1 < pattern.length) {
       current += char + pattern[i + 1];
       i++;
-    } else if (char === '[' && !inClass && pattern.indexOf(']', i) !== -1) {
-      // Mirror parseCharClass: an unclosed `[` is a literal, not a class.
-      inClass = true;
-      current += char;
-    } else if (char === ']' && inClass) {
-      inClass = false;
-      current += char;
-    } else if (char === '(' && !inClass && hasBalancedClose(pattern, i)) {
+    } else if (char === '[') {
+      // Take the whole class as parseCharClass sees it, so a `|` or `(` inside it stays
+      // literal; an unclosed `[` comes back on its own as a literal.
+      const [charClass, next] = parseCharClass(pattern, i);
+      current += charClass;
+      i = next - 1;
+    } else if (char === '(' && hasBalancedClose(pattern, i)) {
       // Mirror parseGroup: an unmatched `(` is a literal, not a group.
       depth++;
       current += char;
-    } else if (char === ')' && !inClass && depth > 0) {
+    } else if (char === ')' && depth > 0) {
       depth--;
       current += char;
-    } else if (char === '|' && depth === 0 && !inClass) {
+    } else if (char === '|' && depth === 0) {
       alternatives.push(current);
       current = '';
     } else {
