@@ -9,7 +9,11 @@
  * @returns A tuple of [token, nextIndex] where token is the full `[...]` string, or the bare `[` if no closing `]` is found.
  */
 function parseCharClass(pattern: string, i: number): [string, number] {
-  const end = pattern.indexOf(']', i);
+  // A `]` straight after `[` or `[^` is a member of the class, not its end (as in `[]a]`).
+  let searchFrom = i + 1;
+  if (pattern[searchFrom] === '^') searchFrom++;
+  if (pattern[searchFrom] === ']') searchFrom++;
+  const end = pattern.indexOf(']', searchFrom);
   if (end === -1) {
     return [pattern[i], i + 1];
   }
@@ -114,7 +118,7 @@ export function tokenizePattern(pattern: string): string[] {
 }
 
 /**
- * Split a pattern by | operator, respecting nested groups.
+ * Split a pattern by | operator, respecting nested groups, character classes, and escapes.
  * @param pattern The pattern string to split into alternatives.
  * @returns An array of alternative pattern strings extracted from the input pattern.
  */
@@ -122,12 +126,23 @@ export function splitAlternatives(pattern: string): string[] {
   const alternatives: string[] = [];
   let current = '';
   let depth = 0;
-  
-  for (const char of pattern) {
-    if (char === '(') {
+
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === '\\' && i + 1 < pattern.length) {
+      current += char + pattern[i + 1];
+      i++;
+    } else if (char === '[') {
+      // Take the whole class as parseCharClass sees it, so a `|` or `(` inside it stays
+      // literal; an unclosed `[` comes back on its own as a literal.
+      const [charClass, next] = parseCharClass(pattern, i);
+      current += charClass;
+      i = next - 1;
+    } else if (char === '(' && hasBalancedClose(pattern, i)) {
+      // Mirror parseGroup: an unmatched `(` is a literal, not a group.
       depth++;
       current += char;
-    } else if (char === ')') {
+    } else if (char === ')' && depth > 0) {
       depth--;
       current += char;
     } else if (char === '|' && depth === 0) {
@@ -139,4 +154,21 @@ export function splitAlternatives(pattern: string): string[] {
   }
   alternatives.push(current);
   return alternatives;
+}
+
+/**
+ * Return true if the `(` at position i has a matching `)` later in the pattern.
+ * @param pattern The full pattern string.
+ * @param i The index of the opening `(`.
+ * @returns True when a balanced closing parenthesis exists.
+ */
+function hasBalancedClose(pattern: string, i: number): boolean {
+  let depth = 1;
+  let end = i + 1;
+  while (end < pattern.length && depth > 0) {
+    if (pattern[end] === '(') depth++;
+    else if (pattern[end] === ')') depth--;
+    end++;
+  }
+  return depth === 0;
 }
